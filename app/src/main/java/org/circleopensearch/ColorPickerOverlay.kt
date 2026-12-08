@@ -68,9 +68,10 @@ class ColorPickerOverlay(context: Context, private val bitmap: Bitmap,
             bitmap.getPixel((sx + dx - 8).coerceIn(0, bitmap.width - 1), (sy + dy - 8).coerceIn(0, bitmap.height - 1)))
         currentHex = PixelMapping.hex(bitmap.getPixel(sx, sy))
         magnifier.updateContent(zoom, currentHex, sx, sy)
-        magnifier.contentDescription = "Color $currentHex. Tap to copy HEX."
+        magnifier.contentDescription = "Color $currentHex. Tap or hold to copy HEX. Close to exit; hold close to copy and exit."
     }
-    override fun onCloseClicked() {
+    override fun onCloseClicked() = onClose()
+    override fun onCloseLongClicked() {
         copy("Color HEX", currentHex)
         onClose()
     }

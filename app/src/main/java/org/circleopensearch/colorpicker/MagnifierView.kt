@@ -25,6 +25,8 @@ import android.os.Build
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.HapticFeedbackConstants
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
@@ -36,6 +38,7 @@ class MagnifierView @JvmOverloads constructor(
 
     interface OnInteractionListener {
         fun onCloseClicked()
+        fun onCloseLongClicked()
         fun onHexClicked(hex: String)
         fun onCoordsClicked(coords: String)
     }
@@ -67,6 +70,18 @@ class MagnifierView @JvmOverloads constructor(
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var isClickCandidate = false
+    private var longPressHandled = false
+    private var pressedArea = 0 // 0: circle/HEX, 1: close, 2: coordinates
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPress = Runnable {
+        if (isClickCandidate) {
+            longPressHandled = true
+            if (pressedArea == 1) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                listener?.onCloseLongClicked()
+            } else performLongClick()
+        }
+    }
 
     // Hit Boxes
     private val hexTouchRect = RectF()
@@ -100,6 +115,8 @@ class MagnifierView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(longPress)
+        isClickCandidate = false
         super.onDetachedFromWindow()
         zoomBitmap?.recycle()
         zoomBitmap = null
@@ -356,33 +373,53 @@ class MagnifierView @JvmOverloads constructor(
     }
 
     override fun performClick(): Boolean { super.performClick(); listener?.onHexClicked(hexColor); return true }
+    override fun performLongClick(): Boolean {
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        listener?.onHexClicked(hexColor)
+        return true
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.action) {
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(longPress)
                 isClickCandidate = true
+                longPressHandled = false
                 lastTouchX = event.x
                 lastTouchY = event.y
+                pressedArea = when {
+                    closeTouchRect.contains(event.x, event.y) -> 1
+                    coordsTouchRect.contains(event.x, event.y) -> 2
+                    else -> 0
+                }
+                if (pressedArea != 2) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (hypot(event.x - lastTouchX, event.y - lastTouchY) > 10) {
+                if (hypot(event.x - lastTouchX, event.y - lastTouchY) > touchSlop) {
                     isClickCandidate = false
+                    removeCallbacks(longPress)
                 }
             }
 
             MotionEvent.ACTION_UP -> {
-                if (isClickCandidate) {
-                    if (closeTouchRect.contains(event.x, event.y)) {
+                removeCallbacks(longPress)
+                if (isClickCandidate && !longPressHandled) {
+                    if (pressedArea == 1 && closeTouchRect.contains(event.x, event.y)) {
                         listener?.onCloseClicked()
-                    } else if (coordsTouchRect.contains(event.x, event.y)) {
+                    } else if (pressedArea == 2 && coordsTouchRect.contains(event.x, event.y)) {
                         listener?.onCoordsClicked(coords)
-                    } else {
+                    } else if (pressedArea == 0 && !closeTouchRect.contains(event.x, event.y) && !coordsTouchRect.contains(event.x, event.y)) {
                         performClick()
                     }
                 }
+                isClickCandidate = false
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                isClickCandidate = false
+                removeCallbacks(longPress)
             }
         }
         return true
